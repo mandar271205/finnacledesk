@@ -67,7 +67,37 @@ def search(question: str) -> List[dict]:
     with rule_id, title, text and source (from the passage's metadata), and score: how close it is,
     from 0 to 1, which is 1 minus the cosine distance Chroma returns.
     """
-    raise NotImplementedError("Module 2: fill in search()")
+    # Step 4: Get the question embedding
+    embedding = embed_question(question)
+    
+    # Step 5: Query the Chroma collection
+    collection = open_collection()
+    results = collection.query(
+        query_embeddings=[embedding],
+        n_results=TOP_K
+    )
+    
+    # Extract results
+    ids = results['ids'][0]
+    distances = results['distances'][0]
+    metadatas = results['metadatas'][0]
+    
+    # Step 6: Build passage dictionaries with scores
+    passages = []
+    for i in range(len(ids)):
+        meta = metadatas[i]
+        score = max(0.0, min(1.0, 1.0 - distances[i]))
+        
+        passages.append({
+            "rule_id": meta["rule_id"],
+            "title": meta["title"],
+            "text": meta["text"],
+            "source": meta["source"],
+            "score": score
+        })
+    
+    # Step 7: Return passages
+    return passages
 
 
 def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
@@ -76,4 +106,17 @@ def found_rule_ids(reply: str, passages: List[dict]) -> List[str]:
     A rule ID the search didn't find (for example a made-up FIN-099) is never in the list, so the desk
     never shows it as a source.
     """
-    raise NotImplementedError("Module 2: fill in found_rule_ids()")
+    # Step 8: Extract all rule IDs mentioned in the reply
+    mentioned_ids = RULE_ID.findall(reply)
+    
+    # Step 9: Build set of valid rule IDs from search results
+    valid_ids = {p["rule_id"] for p in passages}
+    
+    # Step 10: Filter and deduplicate mentioned IDs
+    found = []
+    for rule_id in mentioned_ids:
+        if rule_id in valid_ids and rule_id not in found:
+            found.append(rule_id)
+    
+    # Step 11: Return filtered IDs
+    return found
