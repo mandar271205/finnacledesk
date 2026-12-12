@@ -35,11 +35,11 @@ Some answers come from what **you** built, and some from the full FinnacleDesk y
 
 For each question, write two or three sentences in your own words, with one real number or file name from your build.
 
-1.
+1. Right now my app is just four pieces: the chat page in ui/, the FastAPI server in main.py, handle() in handler.py, and call_gemini() in gemini_client.py. I didn't add an agent loop or extra layers yet because Module 1 only handles one plain text question at a time.
 2.
 3.
-4.
-5.
+4. In gemini_client.py, call_gemini() uses tenacity to retry up to 3 times if the Gemini call fails, waiting 1 second and then 2 seconds before giving up. After the third failure it raises GeminiAPIError, and handler.py catches that to show a normal apology message instead of crashing. Since my timer starts before the first try, duration counts those retry waits too.
+5. Only the user's question text and the short SYSTEM_INSTRUCTION in handler.py go to Gemini, and all staff info in data/employees.csv (10 employees) is fake test data. My Gemini and LangSmith keys stay inside .env, which git check-ignore .env confirms is ignored so they never end up in logs or GitHub.
 6.
-7.
-8.
+7. I read prompt_token_count, candidates_token_count, and total_token_count straight from Gemini's usage_metadata instead of guessing, and @traceable logs them to LangSmith for cost. When I ran ask.py "What is FinnacleDesk?" --as E012, that answer took 81 tokens (44 input, 37 output) and 1.34 seconds.
+8. For Module 1 (tagged module-1), the UI, server, handler.py, and tests/test_module1.py were given to me, and I wrote call_gemini() in gemini_client.py with Kiro while keeping all stage notes in guide-history/module-1. When Kiro asked about retry logging, I pushed back and told it not to add extra logs or touch token estimation since @traceable already traces the call.
