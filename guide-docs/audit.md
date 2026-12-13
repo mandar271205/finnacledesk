@@ -107,3 +107,8 @@ Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write 
 **Student said:** "Please make sure guide-docs/guide-state.md and audit.md are up to date. Then run git add -A and check the staged files for keys with this one command, which prints file names only: git grep --cached -lE \"AIza[0-9A-Za-z_-]{30}|lsv2_[a-z]{2}_\". Never open or search .env. If the command lists no files, show me the staged files, then commit with the message \"Module 3a: the claims tool\"."
 **Done:** Implemented get_my_expense_claims with zero inputs and system-controlled asker identity. All tests pass: 7 unit tests passed, E017 sees only EXP-0033, E012 sees only their 2 claims in correct order, all 8 system checks pass.
 **Decision:** Updating guide-state.md and audit.md, then staging files and checking for keys before commit.
+
+## Finish, 2026-12-13T04:36:11Z
+**Student said:** (commit request)
+**Done:** Key check on staged files found nothing (the result you want, even with the red cross). Committed with message "Module 3a: the claims tool". Commit 80112d0 adds get_my_expense_claims tool implementation and all guide-docs.
+**Decision:** Module 3a complete.

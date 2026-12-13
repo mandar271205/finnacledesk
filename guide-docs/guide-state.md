@@ -1,6 +1,6 @@
 # Module 3a State
 
-**Current stage:** Finish (Deploy)
+**Current stage:** Complete
 
 **Stages completed:**
 - Start
@@ -8,3 +8,4 @@
 - Execution plan
 - Code generation plan
 - Code and test run
+- Finish
