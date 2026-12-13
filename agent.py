@@ -4,30 +4,29 @@ Use the helpers in model_tools.py: list_tools(), call_model(), call_tool(), tool
 ai_step() and tool_step().
 """
 
+import operator
 import time
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 from google.genai import types
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import END, StateGraph
 from mcp import ClientSession
 
-import model_tools  # noqa: F401
+import model_tools
 
 MAX_AI_CALLS = 4  # a confused model must not loop and spend money
 
 
-class AgentState(TypedDict):
-    """State passed between LangGraph nodes for one message."""
-
-    contents: list[types.Content]
-    tool_calls: list
-    reply: str
-    steps: list[dict]
+class State(TypedDict):
+    messages: Annotated[list, operator.add]      # the conversation, as Gemini's Content objects
+    steps: Annotated[list, operator.add]         # "What I did", in order
+    tool_results: Annotated[list, operator.add]
+    tool_calls: list                             # what the model asked for in its last reply
     ai_calls: int
     input_tokens: int
     output_tokens: int
     total_tokens: int
-    tool_results: list[dict]
+    reply: str
 
 
 async def answer(session: ClientSession, text: str, asker_id: str) -> dict:
@@ -47,77 +46,51 @@ async def answer(session: ClientSession, text: str, asker_id: str) -> dict:
     """
     tools = await model_tools.list_tools(session)
 
-    async def run_model(state: AgentState) -> dict:
-        result = await model_tools.call_model(state["contents"], tools)
-        ai_calls = state["ai_calls"] + 1
+    async def model_step(state: State) -> dict:
+        result = await model_tools.call_model(state["messages"], tools)
         usage = result["usage_metadata"]
+        number = state["ai_calls"] + 1
         return {
-            "contents": [*state["contents"], result["content"]],
+            "messages": [result["content"]],
+            "steps": [model_tools.ai_step(number, result)],
             "tool_calls": result["tool_calls"],
-            "reply": result["text"],
-            "steps": [*state["steps"], model_tools.ai_step(ai_calls, result)],
-            "ai_calls": ai_calls,
+            "ai_calls": number,
             "input_tokens": state["input_tokens"] + usage["input_tokens"],
             "output_tokens": state["output_tokens"] + usage["output_tokens"],
             "total_tokens": state["total_tokens"] + usage["total_tokens"],
+            "reply": result["text"],
         }
 
-    async def run_tools(state: AgentState) -> dict:
-        calls_and_results = []
-        new_steps = []
-        new_tool_results = []
+    async def tool_step(state: State) -> dict:
+        steps, results, replies = [], [], []
         for call in state["tool_calls"]:
             start = time.time()
             try:
-                data = await model_tools.call_tool(session, call.name, call.args or {}, asker_id)
-            except Exception as exc:
-                data = exc
-            seconds = round(time.time() - start, 2)
-            calls_and_results.append((call, data))
-            new_steps.append(model_tools.tool_step(call.name, data, seconds))
-            if not isinstance(data, Exception):
-                new_tool_results.append({"name": call.name, "data": data})
+                data = await model_tools.call_tool(session, call.name, dict(call.args or {}), asker_id)
+                results.append({"name": call.name, "data": data})
+            except Exception as e:  # the model hears about the failure and can answer anyway
+                data = e
+            steps.append(model_tools.tool_step(call.name, data, round(time.time() - start, 2)))
+            replies.append((call, data))
+        return {"messages": [model_tools.tool_reply(replies)], "steps": steps, "tool_results": results}
 
-        return {
-            "contents": [*state["contents"], model_tools.tool_reply(calls_and_results)],
-            "tool_calls": [],
-            "steps": [*state["steps"], *new_steps],
-            "tool_results": [*state["tool_results"], *new_tool_results],
-        }
-
-    def route_after_model(state: AgentState) -> str:
+    def route(state: State) -> str:
+        """The edge: only chooses where to go next. It changes nothing."""
         if state["tool_calls"] and state["ai_calls"] < MAX_AI_CALLS:
             return "tools"
         return "end"
 
-    graph = StateGraph(AgentState)
-    graph.add_node("model", run_model)
-    graph.add_node("tools", run_tools)
-    graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", route_after_model, {"tools": "tools", "end": END})
+    graph = StateGraph(State)
+    graph.add_node("model", model_step)
+    graph.add_node("tools", tool_step)
+    graph.set_entry_point("model")
+    graph.add_conditional_edges("model", route, {"tools": "tools", "end": END})
     graph.add_edge("tools", "model")
 
-    compiled = graph.compile()
-    final = await compiled.ainvoke(
-        {
-            "contents": [types.Content(role="user", parts=[types.Part(text=text)])],
-            "tool_calls": [],
-            "reply": "",
-            "steps": [],
-            "ai_calls": 0,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "total_tokens": 0,
-            "tool_results": [],
-        }
-    )
-
-    return {
-        "reply": final["reply"],
-        "steps": final["steps"],
-        "ai_calls": final["ai_calls"],
-        "input_tokens": final["input_tokens"],
-        "output_tokens": final["output_tokens"],
-        "total_tokens": final["total_tokens"],
-        "tool_results": final["tool_results"],
-    }
+    final = await graph.compile().ainvoke({
+        "messages": [types.Content(role="user", parts=[types.Part(text=text)])],
+        "steps": [], "tool_results": [], "tool_calls": [],
+        "ai_calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "reply": "",
+    })
+    reply = final["reply"] if not final["tool_calls"] else ""  # stopped at the limit mid-way: no answer
+    return {key: final[key] for key in ("steps", "ai_calls", "input_tokens", "output_tokens", "total_tokens", "tool_results")} | {"reply": reply}
