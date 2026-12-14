@@ -20,7 +20,10 @@ logger = logging.getLogger(__name__)
 
 ACCEPTED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 CONFIRM_WORDS = {"yes", "y", "yes, file it", "yes file it", "confirm", "file it"}
-CANCEL_WORDS = {"cancel", "no", "no, cancel", "no cancel"}
+CANCEL_WORDS = {
+    "cancel", "no", "no, cancel", "no cancel",
+    "reject", "reject it", "discard", "skip", "ignore", "clear", "don't file", "dont file",
+}
 CLAIM_CHOICES = ["Yes, file it", "Cancel"]
 
 UNSUPPORTED_IMAGE_REPLY = "I can read receipt photos in PNG, JPEG or WebP. Please attach one of those."
@@ -142,6 +145,8 @@ def _receipt_response(message: dict, employee: dict) -> dict:
     """An attached image: check it, read it, keep the claim waiting, ask to confirm."""
     start = time.time()
     employee_id = employee["employee_id"]
+    # Clear any earlier waiting draft so a failed/rejected new upload never leaves old receipt state behind
+    claims_store.delete_waiting_claim(employee_id)
     mime = (message.get("image_mime") or "").strip().lower()
     if mime == "image/jpg":
         mime = "image/jpeg"
